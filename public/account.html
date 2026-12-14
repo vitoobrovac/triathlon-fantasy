@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Account · Triathlon Fantasy</title>
+  <link rel="icon" href="/carb-gel.png">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/portal.css">
+  <script type="module" src="/account.js"></script>
+</head>
+<body class="portal">
+  <main class="panel account-screen">
+    <a class="portal-brand" href="/"><img src="/carb-gel.png" alt=""> Triathlon Fantasy</a>
+    <h1>Account</h1>
+    <p id="account-status" class="portal-status" role="status">Connecting to Firebase…</p>
+    <section id="signed-out" hidden>
+      <button id="google" type="button" class="button outline">Continue with Google</button>
+      <div class="portal-divider">or use email</div>
+      <div class="tabs account-tabs">
+        <button id="mode-register" type="button" class="button selected" aria-pressed="true">Sign up</button>
+        <button id="mode-login" type="button" class="button" aria-pressed="false">Log in</button>
+      </div>
+      <form id="email-form" class="portal-form">
+        <label id="name-row">Leaderboard name<input name="name" autocomplete="name" maxlength="80" required aria-describedby="leaderboard-name-hint">
+          <span id="leaderboard-name-hint">This name is shown on the leaderboard.</span></label>
+        <label>Email<input type="email" name="email" autocomplete="email" required></label>
+        <label>Password<input type="password" name="password" autocomplete="new-password" required></label>
+        <button id="email-submit" class="button primary">Create account</button>
+      </form>
+      <button id="reset-password" class="portal-link" type="button" hidden>Send password reset link</button>
+    </section>
+    <section id="signed-in" hidden>
+      <p id="account-email"></p>
+      <p class="account-uid">Firebase UID <code id="account-uid"></code></p>
+      <div id="pending" class="portal-actions" hidden>
+        <button id="check-verification" class="button primary">I’ve confirmed my email</button>
+        <button id="resend-verification" class="button outline">Resend confirmation</button>
+      </div>
+      <form id="link-password" class="portal-form password-panel" hidden>
+        <label>Set a password for this account<input name="password" type="password" autocomplete="new-password" minlength="6" required></label>
+        <button class="button outline">Add password sign-in</button>
+      </form>
+      <div class="portal-actions">
+        <a id="open-game" href="/#profile" class="button primary" hidden>Open profile</a>
+        <button id="sign-out" class="button outline">Sign out</button>
+      </div>
+      <section id="delete-account" class="password-panel">
+        <h2>Delete account</h2>
+        <p>Request deletion of your sign-in, profile, and account-linked activity. Support will confirm the expected completion date by email.</p>
+        <p id="delete-request-status" role="status"></p>
+        <form id="delete-request" class="portal-form">
+          <label><input name="confirm" type="checkbox" required> I understand that deleting this account is permanent.</label>
+          <button class="button outline">Request account deletion</button>
+        </form>
+      </section>
+    </section>
+    <section id="support" class="password-panel">
+      <h2>Support</h2>
+      <p>Questions, feedback, or account help? Email <a href="mailto:triathlonfantasy@gmail.com">triathlonfantasy@gmail.com</a>.</p>
+      <form id="support-form" class="portal-form" hidden>
+        <label>How can we help?<textarea name="body" maxlength="1500" required></textarea></label>
+        <button class="button outline">Submit support request</button>
+      </form>
+      <p id="support-status" role="status"></p>
+    </section>
+    <p class="portal-back"><a href="/">Back to the game</a> · <a href="/privacy.html">Privacy</a> · <a href="/terms.html">Community rules</a> ·
+      <a href="/account.html?delete=1#delete-account">Delete account</a></p>
+  </main>
+</body>
+</html>

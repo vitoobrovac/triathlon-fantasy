@@ -1,0 +1,234 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function verifiedPassword() {
+      return verified() && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    function owner() {
+      return verifiedPassword() &&
+        get(/databases/$(database)/documents/private/owner).data.uid == request.auth.uid;
+    }
+
+    function validCatalog() {
+      let next = request.resource.data;
+      return next.keys().hasOnly(['json', 'revision', 'updatedAt', 'updatedBy']) &&
+        next.json is string && next.json.size() > 0 && next.json.size() <= 300000 &&
+        next.revision is int && next.updatedAt == request.time && next.updatedBy == request.auth.uid;
+    }
+
+    match /private/owner {
+      allow get: if verifiedPassword() && resource.data.uid == request.auth.uid;
+    }
+
+    match /site/catalog {
+      allow get: if true;
+      allow create: if owner() && validCatalog() && request.resource.data.revision == 1;
+      allow update: if owner() && validCatalog() && request.resource.data.revision == resource.data.revision + 1;
+    }
+
+    match /profiles/{uid} {
+      allow get: if (verified() && request.auth.uid == uid) || owner();
+      allow list: if owner();
+      allow create: if verified() && request.auth.uid == uid &&
+        request.resource.data.keys().hasOnly(['displayName', 'email', 'provider', 'createdAt']) &&
+        request.resource.data.displayName is string && request.resource.data.displayName.size() <= 80 &&
+        request.resource.data.email == request.auth.token.email &&
+        request.resource.data.provider == request.auth.token.firebase.sign_in_provider &&
+        request.resource.data.provider in ['password', 'google.com'] &&
+        request.resource.data.createdAt == request.time;
+    }
+
+    function clubOwner(group) {
+      return get(/databases/$(database)/documents/chatGroups/$(group)).data.owner == request.auth.uid;
+    }
+
+    function clubMember(group) {
+      let key = group + '_' + request.auth.uid;
+      return get(/databases/$(database)/documents/chatMemberships/$(key)).data.status == 'member';
+    }
+
+    function mayPost() {
+      return verified() && !exists(/databases/$(database)/documents/chatSuspensions/$(request.auth.uid)) &&
+        !exists(/databases/$(database)/documents/accountDeletionRequests/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/communityPolicies/$(request.auth.uid)).data.version == 1;
+    }
+
+    match /accountDeletionRequests/{uid} {
+      allow get: if (request.auth != null && request.auth.uid == uid) || owner();
+      allow list: if owner();
+      allow create: if request.auth != null && request.auth.uid == uid &&
+        request.resource.data.keys().hasOnly(['email', 'createdAt']) &&
+        request.resource.data.email == request.auth.token.email && request.resource.data.createdAt == request.time;
+    }
+
+    match /supportRequests/{ticket} {
+      allow read, update, delete: if owner();
+      allow create: if verified() && request.resource.data.keys().hasOnly(['uid', 'email', 'body', 'createdAt']) &&
+        request.resource.data.uid == request.auth.uid && request.resource.data.email == request.auth.token.email &&
+        request.resource.data.body is string && request.resource.data.body.size() > 0 &&
+        request.resource.data.body.size() <= 1500 && request.resource.data.createdAt == request.time;
+    }
+
+    function screened(text) {
+      return !text.matches('(?is).*(kill yourself|go die|https?://|www[.]).*');
+    }
+
+    match /communityPolicies/{uid} {
+      allow get: if verified() && request.auth.uid == uid;
+      allow create, update: if verified() && request.auth.uid == uid &&
+        request.resource.data.keys().hasOnly(['version', 'acceptedAt']) &&
+        request.resource.data.version == 1 && request.resource.data.acceptedAt == request.time;
+    }
+
+    match /chatSuspensions/{uid} {
+      allow read, write: if owner();
+    }
+
+    match /chatReports/{report} {
+      function canReport(next) {
+        let message = get(/databases/$(database)/documents/chatGroups/$(next.groupId)/messages/$(next.messageId)).data;
+        return (next.groupId == 'pro-briefing' || clubMember(next.groupId)) &&
+          next.sender == message.senderId && next.sender != request.auth.uid &&
+          next.excerpt == message.get('body', 'Shared lineup');
+      }
+      allow read, update, delete: if owner();
+      allow create: if verified() && request.resource.data.keys().hasOnly(['groupId', 'messageId', 'reason', 'detail', 'sender', 'excerpt', 'reporter', 'createdAt']) &&
+        request.resource.data.reporter == request.auth.uid && request.resource.data.createdAt == request.time &&
+        request.resource.data.groupId is string && request.resource.data.messageId is string &&
+        request.resource.data.reason in ['abuse', 'spam', 'privacy', 'other'] &&
+        request.resource.data.detail is string && request.resource.data.detail.size() <= 400 && canReport(request.resource.data);
+    }
+
+    match /players/{uid} {
+      allow read: if verified();
+      allow create, update: if verified() && request.auth.uid == uid &&
+        request.resource.data.keys().hasOnly(['name', 'code', 'value', 'icon']) &&
+        request.resource.data.name is string && request.resource.data.name.size() > 0 &&
+        request.resource.data.name.size() <= 80 && request.resource.data.code.matches('^[0-9]{6}$') &&
+        request.resource.data.value is int && request.resource.data.value >= 0 &&
+        request.resource.data.icon is int && request.resource.data.icon >= 0 && request.resource.data.icon < 30 &&
+        getAfter(/databases/$(database)/documents/playerCodes/$(request.resource.data.code)).data.uid == uid &&
+        (resource == null || request.resource.data.code == resource.data.code);
+
+      match /chatReads/{group} {
+        allow read: if verified() && request.auth.uid == uid;
+        allow create, update: if verified() && request.auth.uid == uid && clubMember(group) &&
+          request.resource.data.keys().hasOnly(['through']) && request.resource.data.through is int &&
+          request.resource.data.through >= 0 &&
+          (resource == null || request.resource.data.through >= resource.data.through);
+      }
+
+      match /blocked/{target} {
+        allow read, delete: if verified() && request.auth.uid == uid;
+        allow create, update: if verified() && request.auth.uid == uid && target != uid &&
+          request.resource.data.keys().hasOnly(['createdAt']) && request.resource.data.createdAt == request.time;
+      }
+    }
+
+    match /playerCodes/{code} {
+      allow get: if verified();
+      allow create: if verified() && code.matches('^[0-9]{6}$') &&
+        request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.code == code;
+    }
+
+    match /proLinks/{uid} {
+      allow read: if verified();
+      allow create, update: if owner() && request.resource.data.keys().hasOnly(['athleteId']) &&
+        request.resource.data.athleteId is string && request.resource.data.athleteId.size() <= 70;
+      allow delete: if owner();
+    }
+
+    match /chatGroups/{group} {
+      allow read: if verified();
+      allow create: if mayPost() && group.matches('^[a-zA-Z0-9]{20}$') &&
+        request.resource.data.keys().hasOnly(['name', 'owner']) && request.resource.data.owner == request.auth.uid &&
+        request.resource.data.name is string && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 35 &&
+        screened(request.resource.data.name);
+
+      match /messages/{message} {
+        allow read: if group == 'pro-briefing' || (verified() && clubMember(group));
+        allow delete: if owner();
+        allow create: if mayPost() && validMessage() &&
+          ((group == 'pro-briefing' && request.resource.data.athleteId ==
+            get(/databases/$(database)/documents/proLinks/$(request.auth.uid)).data.athleteId &&
+            !('picks' in request.resource.data)) ||
+           (group != 'pro-briefing' && !('athleteId' in request.resource.data) && clubMember(group)));
+      }
+
+      match /lineups/{lineup} {
+        allow write: if verified() && clubMember(group) && validGroupLineup(lineup);
+        allow read: if verified() && clubMember(group) && (resource.data.uid == request.auth.uid ||
+          request.time >= get(/databases/$(database)/documents/raceWindows/$(resource.data.raceId)).data.start);
+        allow list: if owner() && resource.data.raceId == 'replay-singapore-t100-2026' &&
+          request.time >= get(/databases/$(database)/documents/raceWindows/replay-singapore-t100-2026).data.start;
+      }
+    }
+
+    function validGroupLineup(lineup) {
+      let next = request.resource.data;
+      return next.keys().hasOnly(['uid', 'raceId', 'picks']) && next.uid == request.auth.uid &&
+        next.raceId is string && lineup == next.raceId + '_' + next.uid &&
+        next.picks is list && next.picks.size() <= 30 &&
+        request.time < get(/databases/$(database)/documents/raceWindows/$(next.raceId)).data.start;
+    }
+
+    match /raceWindows/{race} {
+      allow create, update: if owner() && request.resource.data.keys().hasOnly(['start']) &&
+        request.resource.data.start is timestamp;
+      allow delete: if owner();
+
+      match /entries/{uid} {
+        allow get: if verified() && request.auth.uid == uid;
+        allow list: if owner() &&
+          request.time >= get(/databases/$(database)/documents/raceWindows/$(race)).data.start;
+        allow create, update: if verified() && request.auth.uid == uid &&
+          request.resource.data.keys().hasOnly(['picks']) &&
+          request.resource.data.picks is list && request.resource.data.picks.size() <= 30 &&
+          request.time < get(/databases/$(database)/documents/raceWindows/$(race)).data.start;
+        allow create: if race == 'replay-singapore-t100-2026' && owner() &&
+          exists(/databases/$(database)/documents/players/$(uid)) &&
+          request.resource.data.keys().hasOnly(['picks']) &&
+          request.resource.data.picks is list && request.resource.data.picks.size() >= 1 &&
+          request.resource.data.picks.size() <= 3 &&
+          request.time >= get(/databases/$(database)/documents/raceWindows/$(race)).data.start;
+      }
+    }
+
+    function validMessage() {
+      let next = request.resource.data;
+      return next.senderId == request.auth.uid && next.createdAt == request.time &&
+        ((next.keys().hasOnly(['senderId', 'createdAt', 'body', 'athleteId']) && next.body is string &&
+          next.body.size() > 0 && next.body.size() <= 400 && screened(next.body)) ||
+        (next.keys().hasOnly(['senderId', 'createdAt', 'picks', 'raceId']) && next.raceId is string &&
+          next.raceId.size() <= 70 && next.picks is list && next.picks.size() > 0 && next.picks.size() <= 30));
+    }
+
+    match /chatMemberships/{key} {
+      function validMembership(next) {
+        return next.keys().hasOnly(['uid', 'groupId', 'status']) && next.uid is string && next.groupId is string &&
+          key == next.groupId + '_' + next.uid;
+      }
+
+      allow read: if verified() && (resource.data.uid == request.auth.uid || clubOwner(resource.data.groupId) ||
+        (resource.data.status == 'member' && clubMember(resource.data.groupId)));
+      allow create: if verified() && validMembership(request.resource.data) &&
+        ((request.resource.data.uid == request.auth.uid &&
+          ((request.resource.data.status == 'requested' &&
+            exists(/databases/$(database)/documents/chatGroups/$(request.resource.data.groupId))) ||
+           (request.resource.data.status == 'member' &&
+            getAfter(/databases/$(database)/documents/chatGroups/$(request.resource.data.groupId)).data.owner == request.auth.uid))) ||
+         (request.resource.data.status == 'invited' && clubOwner(request.resource.data.groupId) &&
+          exists(/databases/$(database)/documents/players/$(request.resource.data.uid))));
+      allow update: if verified() && validMembership(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'member' &&
+        ((resource.data.status == 'invited' && resource.data.uid == request.auth.uid) ||
+         (resource.data.status == 'requested' && clubOwner(resource.data.groupId)));
+    }
+  }
+}

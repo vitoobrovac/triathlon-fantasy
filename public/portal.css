@@ -1,0 +1,39 @@
+[hidden] { display: none !important; }
+.portal { margin: 0; min-height: 100vh; background: #f7f5fa; color: #281933; font: 15px/1.5 system-ui, sans-serif; }
+.portal *, .portal *::before, .portal *::after { box-sizing: border-box; }
+.portal h1, .portal h2, .portal p { margin: 0; }
+.portal h1 { margin-top: 6px; }
+.portal :is(input, select, textarea) { width: 100%; padding: 8px; border: 1px solid #d5ccdf; border-radius: 6px; font: inherit; background: white; }
+.portal :is(button, a) { cursor: pointer; }
+.portal button { font: inherit; }
+.portal button:disabled { opacity: .6; }
+.portal label { display: block; font-weight: 650; }
+.portal label span { font-weight: 400; }
+.account-screen { width: min(440px, calc(100% - 24px)); margin: min(8vh, 60px) auto 24px; padding: 22px; background: white; }
+.portal-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; }
+.portal-brand img { width: 36px; height: 36px; }
+.portal-status { padding: 8px 0; color: #62526d; }
+.portal-error { color: #9c1448; }
+.portal-form { display: grid; gap: 9px; }
+.portal-form .button, .account-screen #google { width: 100%; }
+.portal-divider { text-align: center; margin: 10px 0; color: #62526d; }
+.account-tabs { margin-bottom: 12px; }
+.account-tabs .button { flex: 1; }
+.portal-link, .portal-back { display: block; margin-top: 12px; color: #9c1448; text-decoration: underline; padding: 0; border: 0; background: transparent; }
+.portal-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.account-uid { margin-top: 5px; color: #62526d; font-size: 12px; overflow-wrap: anywhere; }
+.password-panel { margin: 12px 0; padding: 8px 0; }
+.owner-screen { width: min(980px, calc(100% - 24px)); margin: 18px auto; }
+.owner-header, .owner-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.owner-toolbar { justify-content: flex-start; }
+.owner-panel, .owner-login { margin-top: 12px; background: white; border: 1px solid #ded5e5; border-radius: 8px; padding: 12px; }
+.owner-panel h2 { font-size: 19px; margin-bottom: 6px; }
+.owner-login { max-width: 425px; }
+.owner-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); margin-top: 8px; align-items: end; }
+.owner-grid fieldset { margin: 0; padding: 4px 8px; }
+.owner-grid fieldset label { display: inline; }
+.owner-grid input[type="checkbox"] { width: auto; }
+.owner-screen button { padding: 6px 9px; border: 1px solid #c9b9d5; border-radius: 5px; background: #f0e5f7; }
+.owner-screen textarea { font: 13px/1.35 ui-monospace, monospace; }
+#owner-profiles { overflow-wrap: anywhere; }
+#pto-source-links { overflow-wrap: anywhere; }

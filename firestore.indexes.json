@@ -1,0 +1,6 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    { "collectionGroup": "site", "fieldPath": "json", "indexes": [] }
+  ]
+}
