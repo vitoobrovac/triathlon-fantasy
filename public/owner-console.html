@@ -20,7 +20,7 @@
       <label>Owner email<input name="email" type="email" autocomplete="username" required></label>
       <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
       <button>Log in as owner</button>
-      <a href="/account.html">Verify your email, add a password, or reset it</a>
+      <a href="/account.html?settings=1">Verify your email, add a password, or reset it</a>
     </form>
     <p id="owner-uid" class="account-uid" hidden>Your Firebase UID <code id="owner-uid-value"></code></p>
     <section id="owner-editor" hidden>
@@ -28,15 +28,23 @@
         <button id="publish" type="button">Publish catalog</button>
         <button id="reload-catalog" type="button">Reload published catalog</button>
       </div>
-      <section class="owner-panel">
+      <nav class="owner-nav" aria-label="Owner console sections">
+        <button type="button" data-owner-panel="races" aria-pressed="true">Races</button>
+        <button type="button" data-owner-panel="rules" aria-pressed="false">Rankings &amp; rules</button>
+        <button type="button" data-owner-panel="people" aria-pressed="false">People &amp; support</button>
+        <button type="button" data-owner-panel="advanced" aria-pressed="false">Advanced</button>
+      </nav>
+      <section class="owner-panel" data-owner-view="rules" hidden>
         <h2>PTO import</h2>
         <p id="pto-snapshot"></p>
         <ul id="pto-source-links"></ul>
         <button id="reload-pto" type="button">Reload PTO</button>
         <p>Reloads both official ranking pages into the draft. Publish the draft to make the new rankings live.</p>
       </section>
-      <section class="owner-panel">
+      <section class="owner-panel" data-owner-view="races">
         <h2>Races</h2>
+        <details class="owner-race-replay">
+          <summary>Singapore replay tools</summary>
         <form id="singapore-replay-form" class="portal-form">
           <label>Singapore T100 replay lock time (Berlin offset included)
             <input name="start" value="2026-12-13T19:45:00+01:00" required>
@@ -44,8 +52,13 @@
           <button>Prepare Singapore T100 replay</button>
           <p>Prepare the 2026 men’s field as a separate race. Review it and publish when you are ready to open picks.</p>
         </form>
-        <label>Race <select id="race-select"></select></label>
+        </details>
+        <div class="owner-race-picker">
+          <label>Race <select id="race-select"></select></label>
+          <label class="owner-check"><input id="show-archived-races" type="checkbox"> Show archived races</label>
+        </div>
         <form id="race-form" class="owner-grid">
+          <h3 class="owner-grid-heading">Race details</h3>
           <label>Race ID<input name="raceId" required maxlength="70"></label>
           <label>Name<input name="name" required maxlength="100"></label>
           <label>Location<input name="location" required maxlength="100"></label>
@@ -58,18 +71,19 @@
           <label>Scoring tier<select name="tier"></select></label>
           <label><input name="ptoConfirmed" type="checkbox"> PTO eligibility confirmed</label>
           <label><input name="resultsConfirmed" type="checkbox"> Official results confirmed</label>
-          <fieldset>
+          <label><input name="visibleOnCalendar" type="checkbox" checked> Show in Race Calendar and This Week</label>
+          <fieldset class="owner-fieldset owner-divisions">
             <legend>Divisions</legend>
             <label><input name="men" type="checkbox"> Men</label>
             <label><input name="women" type="checkbox"> Women</label>
           </fieldset>
-          <fieldset>
+          <fieldset class="owner-fieldset owner-lineup-fields">
             <legend>Start list</legend>
             <p>Paste athlete names or IDs, one per line in each division.</p>
             <label>Men starters<textarea name="menStarters" rows="4" spellcheck="false"></textarea></label>
             <label>Women starters<textarea name="womenStarters" rows="4" spellcheck="false"></textarea></label>
           </fieldset>
-          <fieldset>
+          <fieldset class="owner-fieldset owner-lineup-fields">
             <legend>Results</legend>
             <p>Paste finisher names or IDs in official order, one per line, starting with the winner. Leave out DNFs and DNSs.</p>
             <button id="singapore-results" type="button" hidden>Load Singapore finish order</button>
@@ -77,7 +91,14 @@
             <label>Men finishers<textarea name="menFinishers" rows="4" spellcheck="false"></textarea></label>
             <label>Women finishers<textarea name="womenFinishers" rows="4" spellcheck="false"></textarea></label>
           </fieldset>
-          <button>Add race changes to draft</button>
+          <div class="owner-race-actions">
+            <button type="submit">Add race changes to draft</button>
+            <button id="save-publish-race" type="submit">Save and publish race</button>
+            <button id="copy-race" type="button" hidden>Copy as new race</button>
+            <button id="archive-race" type="button" hidden>Archive race</button>
+            <button id="restore-race" type="button" hidden>Restore race</button>
+          </div>
+          <p id="race-status" class="portal-status" role="status"></p>
         </form>
         <form id="replay-recovery" class="portal-form" hidden>
           <label>Recover a Singapore replay lineup
@@ -86,7 +107,7 @@
           <button>Import replay lineup</button>
         </form>
       </section>
-      <section class="owner-panel">
+      <section class="owner-panel" data-owner-view="rules" hidden>
         <h2>Game rules</h2>
         <form id="rules-form" class="owner-grid">
           <label>Starting wallet<input name="startingCarbs" type="number" min="1" required></label>
@@ -98,14 +119,14 @@
           <button>Add rule changes to draft</button>
         </form>
       </section>
-      <section class="owner-panel">
+      <section class="owner-panel" data-owner-view="advanced" hidden>
         <h2>Full catalog</h2>
         <p>Advanced editor for athletes, race data, scoring tiers and missions.</p>
         <label for="catalog-json">Catalog JSON</label>
         <textarea id="catalog-json" rows="18" spellcheck="false" autocapitalize="off"></textarea>
         <button id="validate-catalog" type="button">Validate draft</button>
       </section>
-      <section class="owner-panel">
+      <section class="owner-panel" data-owner-view="people" hidden>
         <h2>Verified pros</h2>
         <p>Check that the request comes from the athlete. Then enter their six-digit player ID and search the PTO catalog below.</p>
         <form id="pro-link-form" class="owner-grid">
@@ -116,7 +137,7 @@
         </form>
         <p id="pto-athlete-hint">Choose an athlete by name, or enter their catalog ID, such as <code>hayden-wilde</code>. The numeric PTO ID also works.</p>
       </section>
-      <section class="owner-panel">
+      <section class="owner-panel" data-owner-view="people" hidden>
         <h2>Community and account requests</h2>
         <button id="load-reports" type="button">Load open message reports</button>
         <ul id="owner-reports"></ul>
@@ -125,7 +146,7 @@
         <button id="load-deletions" type="button">Load pending account deletions</button>
         <ul id="owner-deletions"></ul>
       </section>
-      <section class="owner-panel">
+      <section class="owner-panel" data-owner-view="people" hidden>
         <h2>Registered profiles</h2>
         <button id="load-profiles" type="button">Load newest profiles</button>
         <ul id="owner-profiles"></ul>

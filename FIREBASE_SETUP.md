@@ -18,7 +18,7 @@ Triathlon Fantasy uses Firebase Authentication for Google and email/password acc
 
 ## Grant your owner account access
 
-1. Open `http://localhost:4173/account.html` and create your owner account using **email and password**. Follow the confirmation email, then click **I’ve confirmed my email**. If your verified account already uses Google, use **Add password sign-in** on the account page to keep the same UID. [Firebase account linking](https://firebase.google.com/docs/auth/web/account-linking)
+1. Open `http://localhost:4173/account.html?settings=1` and create your owner account using **email and password**. Follow the confirmation email, then click **I’ve confirmed my email**. If your verified account already uses Google, open **Owner console password → Add password sign-in** in account settings to keep the same UID. [Firebase account linking](https://firebase.google.com/docs/auth/web/account-linking)
 2. In **Firebase Console → Authentication → Users**, copy that account’s **UID**.
 3. In **Firestore Database → Data**, create collection `private`, document ID `owner`, and a single **string** field named `uid` containing the copied UID. Create this document from the project console.
 4. Open `http://localhost:4173/owner-console` and sign in with that verified email and password. The owner console has a separate session from player sign-in.
@@ -58,7 +58,11 @@ The public support, privacy, and community rules pages link to `triathlonfantasy
 
 ## Confirm a race and publish results
 
-In the owner console, choose the race’s PTO tier and pro divisions, and check **PTO eligibility confirmed** once the tier is verified. Enter the official start time with its UTC offset and the published start-list URL. Under **Start list**, paste one pro athlete name or catalog ID per line for each competing division. Check **Official start time confirmed**, click **Add race changes to draft**, then **Publish catalog**. The game opens picks within the configured race window and accepts starters only from the listed divisions.
+In the owner console, choose the race’s PTO tier and pro divisions, and check **PTO eligibility confirmed** once the tier is verified. Enter the official start time with its UTC offset and the published start-list URL. Under **Start list**, paste one pro athlete name or catalog ID per line for each competing division. Check **Official start time confirmed** and **Show in Race Calendar and This Week**, then click **Save and publish race**. The game opens picks within the configured race window and accepts starters only from the listed divisions.
+
+To run a fresh test with an existing field, select that race and click **Copy as new race**. The copy gets a new ID and starts with an empty finish order. Set the test start time before publishing.
+
+To remove a race from the active list, select it and click **Archive race**, then **Publish catalog**. An archived race disappears from the calendar and stops accepting picks. To bring it back, check **Show archived races**, select it, click **Restore race**, and publish again.
 
 After the lock, paste the official finishers in order in the race form. Include every ranked finisher, starting with the winner. Mark **Official results confirmed**, add the changes to the draft, and publish. Players see the results and receive their payouts after reloading the app in the browser profile where they saved their picks.
 

@@ -5,12 +5,14 @@ import { ptoTierKeys } from './race-tiers.js';
 import { withoutDemo } from './clean-catalog.js';
 import { singaporeFinishers, singaporeReplay, singaporeReplayId, singaporeResultsUrl } from './singapore-replay.js';
 import { createGame } from './game.js';
+import { raceIsListed } from './quick-play.js';
 
 const byId = id => document.getElementById(id);
 const login = byId('owner-login');
 const editor = byId('owner-editor');
 const draft = byId('catalog-json');
 const raceSelect = byId('race-select');
+const showArchived = byId('show-archived-races');
 const raceForm = byId('race-form');
 const rulesForm = byId('rules-form');
 const raceFields = ['name', 'location', 'country', 'dateLabel', 'start', 'series', 'tier', 'officialStartListUrl'];
@@ -18,10 +20,12 @@ const ruleFields = ['startingCarbs', 'rosterPerDivision', 'lineupPerDivision', '
 let published;
 let revision;
 
-function message(text, error = false) {
-  const status = byId('owner-status');
-  status.textContent = text;
-  status.classList.toggle('portal-error', error);
+function message(text, error = false, inRaceForm = false) {
+  for (const id of inRaceForm ? ['owner-status', 'race-status'] : ['owner-status']) {
+    const status = byId(id);
+    status.textContent = text;
+    status.classList.toggle('portal-error', error);
+  }
 }
 
 function parseDraft() {
@@ -50,6 +54,10 @@ function readAthletes(value, athletes, division) {
 function fillRace(data) {
   const race = data.races.find(item => item.id === raceSelect.value);
   raceForm.reset();
+  byId('race-status').textContent = '';
+  byId('copy-race').hidden = !race;
+  byId('archive-race').hidden = !race || Boolean(race.archived);
+  byId('restore-race').hidden = !race?.archived;
   raceForm.elements.raceId.value = race?.id ?? '';
   raceForm.elements.raceId.readOnly = Boolean(race);
   const tierChoices = [...ptoTierKeys];
@@ -61,6 +69,8 @@ function fillRace(data) {
   raceForm.elements.ptoConfirmed.disabled = race?.calendarSource === 'practice';
   raceForm.elements.resultsConfirmed.checked = Boolean(race?.resultsConfirmed);
   raceForm.elements.resultsConfirmed.disabled = race?.calendarSource === 'practice';
+  raceForm.elements.visibleOnCalendar.checked = race ? raceIsListed({ ...race, archived: false }) : true;
+  raceForm.elements.visibleOnCalendar.disabled = race?.calendarSource === 'practice';
   raceForm.elements.men.checked = race?.divisions.includes('m') ?? true;
   raceForm.elements.women.checked = race?.divisions.includes('w') ?? true;
   const athletes = new Map(data.athletes.map(athlete => [athlete.id, athlete]));
@@ -82,11 +92,16 @@ function fillRace(data) {
   byId('replay-recovery').hidden = race?.id !== singaporeReplayId || !race.resultsConfirmed;
 }
 
-function writeDraft(data, selected = '') {
-  draft.value = JSON.stringify(data, null, 2);
-  raceSelect.replaceChildren(...data.races.map(race => new Option(race.name, race.id)), new Option('＋ New race', ''));
-  raceSelect.value = selected && data.races.some(race => race.id === selected) ? selected : data.races[0].id;
+function fillRaceOptions(data, selected) {
+  const races = data.races.filter(race => showArchived.checked || !race.archived);
+  raceSelect.replaceChildren(...races.map(race => new Option(race.name + (race.archived ? ' (archived)' : ''), race.id)), new Option('＋ New race', ''));
+  raceSelect.value = selected === '' || races.some(race => race.id === selected) ? selected : races[0]?.id ?? '';
   fillRace(data);
+}
+
+function writeDraft(data, selected) {
+  draft.value = JSON.stringify(data, null, 2);
+  fillRaceOptions(data, selected);
   for (const key of ruleFields) rulesForm.elements[key].value = data.rules[key];
   byId('pto-snapshot').textContent = data.ptoSync ? data.ptoSync.ranked.toLocaleString() + ' ranked athletes · ' + data.rankingDate : 'No live PTO snapshot imported yet.';
   byId('pto-source-links').replaceChildren(...[
@@ -171,19 +186,30 @@ async function initialize() {
     }
   }
 
-  function run(action) {
+  function run(action, inRaceForm = false) {
     return async event => {
       event.preventDefault();
       const button = event.submitter ?? event.currentTarget;
       if (button instanceof HTMLButtonElement) button.disabled = true;
       try { await action(event); }
-      catch (error) { message(error.code ? authMessage(error) : error.message, true); }
+      catch (error) { message(error.code ? authMessage(error) : error.message, true, inRaceForm); }
       finally { if (button instanceof HTMLButtonElement) button.disabled = false; }
     };
   }
 
   function assertSession() {
     if (!authorizedUid || auth.currentUser?.uid !== authorizedUid) throw Error('Sign in as the owner first.');
+  }
+
+  for (const control of editor.querySelectorAll('[data-owner-panel]')) {
+    control.onclick = () => {
+      for (const tab of editor.querySelectorAll('[data-owner-panel]')) {
+        tab.setAttribute('aria-pressed', String(tab === control));
+      }
+      for (const panel of editor.querySelectorAll('[data-owner-view]')) {
+        panel.hidden = panel.dataset.ownerView !== control.dataset.ownerPanel;
+      }
+    };
   }
 
   authApi.onAuthStateChanged(auth, user => { void renderSession(user); });
@@ -209,12 +235,27 @@ async function initialize() {
   byId('owner-sign-out').onclick = run(() => authApi.signOut(auth));
 
   raceSelect.onchange = run(() => fillRace(parseDraft()));
+  showArchived.onchange = run(() => fillRaceOptions(parseDraft(), raceSelect.value));
+  function setRaceArchived(archived) {
+    assertSession();
+    const data = parseDraft();
+    const race = data.races.find(item => item.id === raceSelect.value);
+    if (!race) return;
+    if (archived) race.archived = true;
+    else delete race.archived;
+    validateCatalog(data, published);
+    writeDraft(data, race.id);
+    message(race.name + (archived ? ' archived in the draft.' : ' restored in the draft.') +
+      ' Click Publish catalog to apply this change.', false, true);
+  }
+  byId('archive-race').onclick = run(() => setRaceArchived(true), true);
+  byId('restore-race').onclick = run(() => setRaceArchived(false), true);
   byId('singapore-replay-form').onsubmit = run(event => {
     assertSession();
     const data = parseDraft();
     if (data.races.some(race => race.id === singaporeReplayId)) {
-      raceSelect.value = singaporeReplayId;
-      fillRace(data);
+      if (data.races.find(race => race.id === singaporeReplayId).archived) showArchived.checked = true;
+      fillRaceOptions(data, singaporeReplayId);
       message('The Singapore replay already exists. Its current settings are shown below.');
       return;
     }
@@ -255,7 +296,34 @@ async function initialize() {
     form.reset();
     message('Replay lineup imported. Click Publish catalog to recalculate Top 3 picks.');
   });
-  raceForm.onsubmit = run(() => {
+  byId('copy-race').onclick = run(() => {
+    assertSession();
+    const data = parseDraft();
+    const source = data.races.find(race => race.id === raceSelect.value);
+    if (!source) return;
+    const baseId = source.id.replace(/^replay-/, '').slice(0, 60).replace(/-+$/, '');
+    const ids = new Set(data.races.map(race => race.id));
+    let id = baseId + '-test';
+    for (let suffix = 2; ids.has(id); suffix++) id = baseId + '-test-' + suffix;
+    raceSelect.value = '';
+    raceForm.elements.raceId.value = id;
+    raceForm.elements.raceId.readOnly = false;
+    raceForm.elements.visibleOnCalendar.disabled = false;
+    raceForm.elements.visibleOnCalendar.checked = true;
+    raceForm.elements.resultsConfirmed.disabled = false;
+    raceForm.elements.resultsConfirmed.checked = false;
+    raceForm.elements.ptoConfirmed.disabled = false;
+    raceForm.elements.menFinishers.value = '';
+    raceForm.elements.womenFinishers.value = '';
+    byId('copy-race').hidden = true;
+    byId('archive-race').hidden = true;
+    byId('restore-race').hidden = true;
+    byId('singapore-results').hidden = true;
+    byId('singapore-results-source').hidden = true;
+    byId('replay-recovery').hidden = true;
+    message('Copied the race into a new form with its own ID. Set its start time before publishing.', false, true);
+  }, true);
+  raceForm.onsubmit = run(async event => {
     assertSession();
     const data = parseDraft();
     const id = raceForm.elements.raceId.value.trim();
@@ -264,11 +332,12 @@ async function initialize() {
     fields.country = fields.country.toUpperCase();
     const existing = data.races.find(race => race.id === raceSelect.value);
     fields.start ||= null;
-    if (existing?.replay) fields.eventDate = fields.start?.slice(0, 10) ?? null;
+    if (fields.start && fields.start !== existing?.start) fields.eventDate = fields.start.slice(0, 10);
     fields.tier ||= null;
     fields.startConfirmed = Boolean(fields.start && raceForm.elements.startConfirmed.checked);
     fields.divisionsConfirmed = true;
     fields.resultsConfirmed = raceForm.elements.resultsConfirmed.checked;
+    fields.visibleOnCalendar = raceForm.elements.visibleOnCalendar.checked;
     if (fields.resultsConfirmed && (!fields.start || Date.now() < Date.parse(fields.start))) {
       throw Error('Confirm results after lineups have locked.');
     }
@@ -290,8 +359,9 @@ async function initialize() {
     else data.races.push({ ...fields, id, divisions, calendarSource: 'organizer' });
     validateCatalog(data, published);
     writeDraft(data, id);
-    message('Race changes added to the draft.');
-  });
+    if (event.submitter?.id === 'save-publish-race') await publishDraft(data, id, true);
+    else message('Race saved to the draft. Click Save and publish race when ready.', false, true);
+  }, true);
 
   rulesForm.onsubmit = run(() => {
     assertSession();
@@ -332,16 +402,19 @@ async function initialize() {
     writeDraft(published, raceSelect.value);
     message(revision ? 'Reloaded revision ' + revision + '.' : 'Reloaded the starter catalog.');
   });
-  byId('publish').onclick = run(async () => {
+  async function publishDraft(data, selected, inRaceForm = false) {
     assertSession();
-    const data = validateCatalog(parseDraft(), published);
     const previousRaces = new Map(published.races.map(race => [race.id, race]));
-    const toScore = data.races.filter(race => race.resultsConfirmed &&
-      (race.id === raceSelect.value || JSON.stringify(race) !== JSON.stringify(previousRaces.get(race.id)) || !race.topPicks));
+    const toScore = data.races.filter(race => !race.archived && race.resultsConfirmed &&
+      (race.id === selected || JSON.stringify(race) !== JSON.stringify(previousRaces.get(race.id))));
     if (toScore.length) {
-      message('Calculating shared race standings…');
+      message('Calculating shared race standings…', false, inRaceForm);
       const game = createGame(data);
       for (const race of toScore) {
+        if (previousRaces.get(race.id)?.lineupSource !== 'official') {
+          race.topPicks = [];
+          continue;
+        }
         const lineups = await collectRaceLineups(firebase, race.id);
         race.topPicks = game.topLineups(race, lineups);
       }
@@ -352,8 +425,16 @@ async function initialize() {
     assertSession();
     published = data;
     fillProAthletes(published);
-    writeDraft(data, raceSelect.value);
-    message('Published revision ' + revision + '. The game reads it on its next load.');
+    writeDraft(data, selected);
+    const race = data.races.find(item => item.id === selected);
+    const confirmation = !inRaceForm || !race ? 'Published revision ' + revision + '. The game reads it on its next load.' :
+      'Published ' + race.name + '. ' + (!raceIsListed(race) ? 'It is hidden from the calendar.' :
+        race.lineupSource === 'official' ? 'Refresh the game to see it in the calendar.' :
+        'It is listed in the calendar. Picks open after the start details and start list are confirmed.');
+    message(confirmation, false, inRaceForm);
+  }
+  byId('publish').onclick = run(async () => {
+    await publishDraft(validateCatalog(parseDraft(), published), raceSelect.value);
   });
   byId('load-profiles').onclick = run(async () => {
     assertSession();

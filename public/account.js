@@ -6,6 +6,12 @@ const status = byId('account-status');
 let register = true;
 let signingUp = false;
 const nameInput = form.elements.namedItem('name');
+const query = new URLSearchParams(location.search);
+const managing = query.has('settings') || query.has('delete') || location.hash === '#support';
+const savingPicks = query.has('play');
+const verificationLink = () => verificationSettings(savingPicks);
+byId('account-title').textContent = managing ? 'Account settings' : savingPicks ? 'Sign in to save your picks' : 'Sign in';
+if (savingPicks) byId('support').hidden = true;
 
 function message(text, error = false) {
   status.textContent = text;
@@ -44,13 +50,16 @@ async function initialize() {
     byId('open-game').hidden = !user?.emailVerified;
     byId('account-email').textContent = user?.email ?? '';
     byId('account-uid').textContent = user?.uid ?? '';
-    byId('link-password').hidden = !user?.emailVerified || !user.email ||
+    byId('account-actions').hidden = !managing && Boolean(user?.emailVerified);
+    byId('account-uid-row').hidden = !managing;
+    byId('owner-password').hidden = !query.has('settings') || !user?.emailVerified || !user.email ||
       user.providerData.some(provider => provider.providerId === 'password');
+    byId('delete-account').hidden = !query.has('delete');
     byId('support-form').hidden = !user?.emailVerified;
     if (!user?.emailVerified) byId('support-status').textContent = '';
     deleteForm.hidden = true;
     deleteStatus.textContent = '';
-    if (user?.email) {
+    if (query.has('delete') && user?.email) {
       void dbApi.getDoc(dbApi.doc(db, 'accountDeletionRequests', user.uid)).then(snapshot => {
         if (auth.currentUser?.uid !== user.uid) return;
         deleteForm.hidden = snapshot.exists();
@@ -68,6 +77,9 @@ async function initialize() {
       if (auth.currentUser?.uid === user.uid) {
         message('Signed in, but your Firestore profile could not be saved. Check the project’s Firestore rules.', true);
       }
+    }
+    if (!managing && auth.currentUser?.uid === user.uid) {
+      location.replace(savingPicks ? '/?resume=1#play' : '/#play');
     }
   }
 
@@ -92,8 +104,8 @@ async function initialize() {
 
   byId('mode-register').onclick = () => selectMode(true);
   byId('mode-login').onclick = () => selectMode(false);
-  const query = new URLSearchParams(location.search);
-  selectMode(!query.has('verified') && !query.has('delete'));
+  selectMode(query.has('signup'));
+  byId('email-options').open = query.has('signup') || query.has('settings') || query.has('delete');
 
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -120,7 +132,7 @@ async function initialize() {
           await authApi.updateProfile(user, { displayName });
         } finally {
           form.reset();
-          await authApi.sendEmailVerification(user, verificationSettings());
+          await authApi.sendEmailVerification(user, verificationLink());
         }
         message('Confirmation email sent. Open the link, then return here.');
       } finally {
@@ -152,7 +164,7 @@ async function initialize() {
   };
   byId('resend-verification').onclick = event => {
     void run(event.currentTarget, async () => {
-      await authApi.sendEmailVerification(auth.currentUser, verificationSettings());
+      await authApi.sendEmailVerification(auth.currentUser, verificationLink());
       message('Confirmation email sent.');
     });
   };

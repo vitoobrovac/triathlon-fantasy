@@ -61,6 +61,7 @@ export function createGame(data, clock = Date.now) {
   const day = 86400000;
   const raceState = (state, race) => {
     if (state.settlements[race.id]) return 'Final';
+    if (race.archived && !race.resultsConfirmed) return 'Archived';
     if (race.calendarSource && race.calendarSource !== 'practice' &&
       (race.ptoStatus === 'unconfirmed' || !race.tier || race.lineupSource !== 'official' || !race.officialStartListUrl ||
         !race.startConfirmed || race.entrants.length === 0)) return 'Awaiting start list';
@@ -183,7 +184,7 @@ export function createGame(data, clock = Date.now) {
     } else {
       if (!owned(state, id)) throw Error('This athlete is already off your team.');
       if (owned(state, id).locked) throw Error('Your verified pro spot stays with your team.');
-      if (data.races.some(race => !revealed(state, race) && lineup(state, race).athleteIds.includes(id))) {
+      if (data.races.some(race => !race.archived && !revealed(state, race) && lineup(state, race).athleteIds.includes(id))) {
         throw Error('Remove this athlete from their active lineup before selling.');
       }
       if (state.carbs + cost < tradeFee) throw Error('Your available carbs do not cover the trade fee.');

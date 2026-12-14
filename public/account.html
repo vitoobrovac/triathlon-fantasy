@@ -12,11 +12,15 @@
 <body class="portal">
   <main class="panel account-screen">
     <a class="portal-brand" href="/"><img src="/carb-gel.png" alt=""> Triathlon Fantasy</a>
-    <h1>Account</h1>
+    <h1 id="account-title">Sign in</h1>
     <p id="account-status" class="portal-status" role="status">Connecting to Firebase…</p>
     <section id="signed-out" hidden>
-      <button id="google" type="button" class="button outline">Continue with Google</button>
-      <div class="portal-divider">or use email</div>
+      <button id="google" type="button" class="button outline">
+        <img src="/google-g.png" width="18" height="18" alt="">
+        Continue with Google
+      </button>
+      <details id="email-options" class="password-panel account-email-options">
+        <summary>Continue with email</summary>
       <div class="tabs account-tabs">
         <button id="mode-register" type="button" class="button selected" aria-pressed="true">Sign up</button>
         <button id="mode-login" type="button" class="button" aria-pressed="false">Log in</button>
@@ -29,23 +33,27 @@
         <button id="email-submit" class="button primary">Create account</button>
       </form>
       <button id="reset-password" class="portal-link" type="button" hidden>Send password reset link</button>
+      </details>
     </section>
     <section id="signed-in" hidden>
       <p id="account-email"></p>
-      <p class="account-uid">Firebase UID <code id="account-uid"></code></p>
+      <p id="account-uid-row" class="account-uid" hidden>Firebase UID <code id="account-uid"></code></p>
       <div id="pending" class="portal-actions" hidden>
         <button id="check-verification" class="button primary">I’ve confirmed my email</button>
         <button id="resend-verification" class="button outline">Resend confirmation</button>
       </div>
-      <form id="link-password" class="portal-form password-panel" hidden>
-        <label>Set a password for this account<input name="password" type="password" autocomplete="new-password" minlength="6" required></label>
-        <button class="button outline">Add password sign-in</button>
-      </form>
-      <div class="portal-actions">
+      <details id="owner-password" class="password-panel" hidden>
+        <summary>Owner console password</summary>
+        <form id="link-password" class="portal-form">
+          <label>Set a password for owner access<input name="password" type="password" autocomplete="new-password" minlength="6" required></label>
+          <button class="button outline">Add password sign-in</button>
+        </form>
+      </details>
+      <div id="account-actions" class="portal-actions" hidden>
         <a id="open-game" href="/#profile" class="button primary" hidden>Open profile</a>
         <button id="sign-out" class="button outline">Sign out</button>
       </div>
-      <section id="delete-account" class="password-panel">
+      <section id="delete-account" class="password-panel" hidden>
         <h2>Delete account</h2>
         <p>Request deletion of your sign-in, profile, and account-linked activity. Support will confirm the expected completion date by email.</p>
         <p id="delete-request-status" role="status"></p>
@@ -64,8 +72,7 @@
       </form>
       <p id="support-status" role="status"></p>
     </section>
-    <p class="portal-back"><a href="/">Back to the game</a> · <a href="/privacy.html">Privacy</a> · <a href="/terms.html">Community rules</a> ·
-      <a href="/account.html?delete=1#delete-account">Delete account</a></p>
+    <p class="portal-back"><a href="/">Back to the game</a> · <a href="/privacy.html">Privacy</a> · <a href="/terms.html">Community rules</a></p>
   </main>
 </body>
 </html>

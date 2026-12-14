@@ -68,7 +68,8 @@ export function mergeBundledPto(saved, bundled) {
     if (!old || race.calendarSource === 'practice') return old ?? race;
     const tier = upgradesTiers ? race.tier : old.tier;
     if (old.lineupSource === 'official' && tier) return { ...race, ...old, tier, ptoStatus: old.ptoStatus ?? race.ptoStatus };
-    return { ...race, tier, results: old.results,
+    return { ...race, tier, results: old.results, archived: old.archived ?? false,
+      ...(old.visibleOnCalendar === undefined ? {} : { visibleOnCalendar: old.visibleOnCalendar }),
       archivedDemoEntrants: [...new Set([...(race.archivedDemoEntrants ?? []), ...Object.values(old.results).flat()])],
       ...(!race.photo && old.photo ? { photo: old.photo } : {}) };
   });

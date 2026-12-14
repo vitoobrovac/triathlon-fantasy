@@ -105,7 +105,8 @@ export async function publishCatalog(firebase, data, revision) {
     const next = revision + 1;
     transaction.set(ref, { json, revision: next, updatedBy: uid, updatedAt: dbApi.serverTimestamp() });
     const previousRaces = snapshot.exists() ? decodeCatalog(snapshot.data().json).races : [];
-    const official = data.races.filter(race => race.lineupSource === 'official' && race.startConfirmed && race.ptoStatus === 'confirmed');
+    const official = data.races.filter(race => race.lineupSource === 'official' && race.startConfirmed &&
+      race.ptoStatus === 'confirmed' && (!race.archived || race.resultsConfirmed));
     const nextIds = new Set(official.map(race => race.id));
     for (const race of previousRaces) {
       if (race.lineupSource === 'official' && !nextIds.has(race.id)) transaction.delete(dbApi.doc(db, 'raceWindows', race.id));
@@ -117,7 +118,9 @@ export async function publishCatalog(firebase, data, revision) {
   });
 }
 
-export const verificationSettings = () => ({ url: new URL('/account.html?verified=1', location.origin).href });
+export const verificationSettings = (savingPicks = false) => ({
+  url: new URL('/account.html?verified=1' + (savingPicks ? '&play=1' : ''), location.origin).href
+});
 
 export function authMessage(error) {
   const messages = {

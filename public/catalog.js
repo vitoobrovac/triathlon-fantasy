@@ -83,6 +83,10 @@ export function validateCatalog(data, previous) {
     requireValue(Array.isArray(race.divisions) && race.divisions.length > 0 &&
       new Set(race.divisions).size === race.divisions.length && race.divisions.every(key => divisions.includes(key)),
       'Choose valid divisions for ' + race.id + '.');
+    requireValue(race.visibleOnCalendar === undefined || typeof race.visibleOnCalendar === 'boolean',
+      'Choose whether to show ' + race.id + ' in the calendar.');
+    requireValue(race.archived === undefined || typeof race.archived === 'boolean',
+      'Check the archive setting for ' + race.id + '.');
     requireValue(Array.isArray(race.entrants) && new Set(race.entrants).size === race.entrants.length &&
       race.entrants.every(id => race.divisions.includes(athletes.get(id)?.division)), 'Check the start list for ' + race.id + '.');
     const resultEntrants = pending ? [] : race.entrants;

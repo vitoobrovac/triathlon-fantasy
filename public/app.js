@@ -9,6 +9,7 @@ import { withoutDemo } from './clean-catalog.js';
 import { connectCommunity, proRoom, registerPlayer } from './cloud-community.js';
 import { fantasyRaceScoring, ptoTierKeys } from './race-tiers.js';
 import { singaporeReplayId } from './singapore-replay.js';
+import { quickDraftKey, raceIsListed, thisWeekRaces } from './quick-play.js';
 
 const shell = document.querySelector('#shell');
 const dialog = document.querySelector('#dialog');
@@ -64,7 +65,7 @@ function countryOptions(entries) {
 }
 const snapshotLabel = date => new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(date));
 const nav = [
-  ['dashboard', 'grid', 'Dashboard'], ['team', 'users', 'My Team'], ['market', 'chart', 'Athlete Market'],
+  ['play', 'flag', 'This Week'], ['team', 'users', 'My Team'], ['market', 'chart', 'Athlete Market'],
   ['races', 'flag', 'Races'], ['leaderboard', 'cup', 'Leaderboard'], ['chat', 'chat', 'Group Chat']
 ];
 
@@ -83,8 +84,9 @@ try {
 
 async function sessionAndCatalog(bundled) {
   const fallback = { data: bundled, user: null };
+  const timeout = new URLSearchParams(location.search).has('resume') ? 10000 : 2500;
   const withDeadline = (request, initial) => new Promise(resolve => {
-    const timer = setTimeout(() => resolve(initial), 2500);
+    const timer = setTimeout(() => resolve(initial), timeout);
     request.then(value => resolve(value), () => resolve(initial)).finally(() => clearTimeout(timer));
   });
   const firebase = await withDeadline(connectFirebase(), null);
@@ -102,11 +104,22 @@ function start(data, account, firebase, ptoHistory) {
   const missions = createMissions(data, game, community);
   const raceById = Object.assign(Object.create(null), Object.fromEntries(data.races.map(race => [race.id, race])));
   const firstRace = data.races[0];
+  const calendarRaces = data.races.filter(raceIsListed);
+  const weeklyRaces = () => thisWeekRaces(calendarRaces);
+  const quickDrafts = new Map();
+  let quickRace;
+  let quickDivision;
+  let quickLimit = 8;
+  let quickMessage = '';
+  let quickResultsCheck = 0;
+  let checkingQuickResults = false;
+  let pendingQuick;
+  try { pendingQuick = JSON.parse(localStorage.getItem(quickDraftKey)); } catch {}
   const placeDrop = Math.round((1 - fantasyRaceScoring.retention) * 100);
   const listedAthletes = data.athletes.filter(athlete => !data.ptoSync || athlete.ptoActive);
   const athleteCountries = countryOptions(listedAthletes);
-  const raceCountries = countryOptions(data.races);
-  const availableRaceTypes = new Set(data.races.map(raceType));
+  const raceCountries = countryOptions(calendarRaces);
+  const availableRaceTypes = new Set(calendarRaces.map(raceType));
   const storageKey = playerStorageKey + ':' + account?.uid;
   const accountName = account ? (account.displayName?.trim() || 'Player').slice(0, 80) : 'Guest';
   let state = { id: account?.uid ?? 'guest', name: accountName, carbs: account ? data.rules.startingCarbs : 0,
@@ -117,7 +130,7 @@ function start(data, account, firebase, ptoHistory) {
   } catch (error) {
     console.warn('Player storage unavailable', error);
   }
-  let page = 'dashboard';
+  let page = 'play';
   let filter = 'all';
   let query = '';
   let visibleAthletes = PAGE_SIZE;
@@ -133,7 +146,8 @@ function start(data, account, firebase, ptoHistory) {
   let cloudError = '';
   let watchedRoom;
   let chatThread = false;
-  let groupRaceId = firstRace.id;
+  const groupRaces = data.races.filter(race => !race.archived);
+  let groupRaceId = groupRaces[0]?.id ?? firstRace.id;
   let activeRace = firstRace;
   let draft = [];
   let toastTimer;
@@ -173,6 +187,28 @@ function start(data, account, firebase, ptoHistory) {
       notify(error.message);
     }
   }
+  async function checkQuickResults() {
+    if (!firebase || page !== 'play' || !quickRace || document.hidden ||
+      checkingQuickResults || Date.now() < quickResultsCheck || game.raceState(state, quickRace) !== 'Locked') return;
+    const race = quickRace;
+    quickResultsCheck = Date.now() + 30000;
+    checkingQuickResults = true;
+    try {
+      const published = await readCatalog(firebase, true);
+      const result = published?.data.races.find(item => item.id === race.id && item.start === race.start &&
+        item.resultsConfirmed && item.lineupSource === 'official');
+      if (!result || result.divisions.join() !== race.divisions.join() ||
+        !result.divisions.every(division => result.results[division]?.length &&
+          result.results[division].every(id => race.entrants.includes(id) && game.athletes[id]?.division === division))) return;
+      Object.assign(race, { results: result.results, resultsConfirmed: true, topPicks: result.topPicks });
+      creditOfficialResults();
+      if (page === 'play' && quickRace === race) render();
+    } catch (error) {
+      console.warn('Race results could not be refreshed.', error);
+    } finally {
+      checkingQuickResults = false;
+    }
+  }
   function navigate(next, id = '') {
     const hash = '#' + next + (id ? '/' + id : '');
     if (location.hash === hash) openPage();
@@ -180,7 +216,20 @@ function start(data, account, firebase, ptoHistory) {
   }
   function openPage() {
     const [next, id] = location.hash.slice(1).split('/');
-    page = next === 'profile' || nav.some(([key]) => key === next) ? next : 'dashboard';
+    if (next === 'dashboard') history.replaceState(null, '', '#play');
+    page = next === 'profile' || nav.some(([key]) => key === next) ? next : 'play';
+    if (page === 'play') {
+      const week = weeklyRaces();
+      quickRace = raceById[id] ?? raceById[pendingQuick?.raceId] ?? (week.length === 1 ? week[0] : null);
+      quickDivision = quickRace?.divisions[0];
+      quickLimit = 8;
+      quickResultsCheck = 0;
+      if (quickRace && !quickDrafts.has(quickRace.id)) {
+        const saved = game.lineup(state, quickRace);
+        const pending = pendingQuick?.raceId === quickRace.id && Array.isArray(pendingQuick.picks) ? pendingQuick.picks : null;
+        quickDrafts.set(quickRace.id, (pending ?? saved.athleteIds).filter(id => quickRace.entrants.includes(id)));
+      }
+    }
     chatThread = page === 'chat' && Boolean(id);
     if (page === 'chat') {
       chatId = id || proRoom.id;
@@ -220,8 +269,8 @@ function start(data, account, firebase, ptoHistory) {
     }
   }
   function navLink([key, glyph, label], compact = false) {
-    const mobileLabel = { dashboard: 'Home', team: 'Team', market: 'Market', races: 'Races', leaderboard: 'Ranks', chat: 'Chat' };
-    return '<a href="#' + key + '" class="nav-link ' + (key === page ? 'current' : '') + '" ' +
+    const mobileLabel = { play: 'This Week', team: 'Team', market: 'Market', races: 'Races', leaderboard: 'Ranks', chat: 'Chat' };
+    return '<a href="#' + key + '" class="nav-link ' + (key === 'play' ? 'nav-play ' : '') + (key === page ? 'current' : '') + '" ' +
       (key === page ? 'aria-current="page" ' : '') + 'aria-label="' + label + '">' +
       icon(glyph, 18) + '<span>' + (compact ? mobileLabel[key] : label) + '</span>' +
       (key === 'chat' ? '<span class="notification-slot" data-notification="chat"></span>' : '') + '</a>';
@@ -251,24 +300,24 @@ function start(data, account, firebase, ptoHistory) {
     return board().findIndex(entry => entry.you) + 1;
   }
   function render() {
-    const pages = { dashboard, team, market, races, leaderboard, chat, profile };
+    const pages = { play: quickPlay, team, market, races, leaderboard, chat, profile };
     const pageTitle = page === 'profile' ? 'Profile' : nav.find(([key]) => key === page)[2];
     const profileBadge = '<span class="notification-slot" data-notification="profile"></span>';
     const pro = game.athletes[state.proAthleteId];
     const profileName = pro ? athleteName(pro) : escape(state.name);
-    shell.innerHTML = '<aside class="sidebar"><a class="brand" href="#dashboard"><span class="brand-mark">' + logo +
+    shell.innerHTML = '<aside class="sidebar"><a class="brand" href="#play"><span class="brand-mark">' + logo +
       '</span><span>Triathlon<br>Fantasy</span></a>' +
       '<nav class="side-nav" aria-label="Main navigation"><p>PLAY</p>' + nav.slice(0, 5).map(item => navLink(item)).join('') +
       '<p>COMMUNITY</p>' + nav.slice(5).map(item => navLink(item)).join('') + '</nav>' +
       '<div class="sidebar-bottom"><button class="rules-link" data-action="rules">' + icon('help', 18) + 'How to play</button>' +
       '<a class="profile" href="#profile">' + profileAvatar() + '<span><strong>' + profileName +
       '</strong><small>' + (state.proAthleteId ? 'Verified pro' : 'Profile & missions') + '</small></span>' + profileBadge + '</a></div></aside>' +
-      '<div class="workspace"><header class="topbar"><a class="mobile-brand" href="#dashboard" aria-label="Triathlon Fantasy dashboard"><span class="brand-mark">' + logo + '</span><span>Triathlon<br>Fantasy</span></a>' +
+      '<div class="workspace"><header class="topbar"><a class="mobile-brand" href="#play" aria-label="Triathlon Fantasy home"><span class="brand-mark">' + logo + '</span><span>Triathlon<br>Fantasy</span></a>' +
       '<span class="breadcrumb">Fantasy <span>/</span> <strong>' + pageTitle + '</strong></span>' +
       '<div class="header-actions">' +
       '<span class="wallet-pill" aria-label="Available carbs">' + currency(state.carbs) + '</span>' +
       button(icon('help', 17), 'rules', 'outline mobile-help', '', 'aria-label="How to play"') +
-      '<a href="' + (account ? '#profile' : '/account.html') + '" class="button outline signup-button">' + (account ? 'Account' : 'Sign up') + '</a>' +
+      '<a href="' + (account ? '#profile' : '/account.html?signup=1') + '" class="button outline signup-button">' + (account ? 'Account' : 'Sign up') + '</a>' +
       '<a href="#profile" aria-label="Profile and missions" class="header-profile">' + profileAvatar() + profileBadge + '</a></div></header>' +
       '<main id="main-content" class="content page-' + page + '">' + pages[page]() + '</main></div>' +
       '<nav class="mobile-nav" aria-label="Mobile navigation">' + nav.map(item => navLink(item, true)).join('') + '</nav>';
@@ -288,34 +337,82 @@ function start(data, account, firebase, ptoHistory) {
   function link(label, target) {
     return '<a class="text-link" href="#' + target + '">' + label + icon('arrow', 15) + '</a>';
   }
-  function dashboard() {
-    return heading('● &nbsp; 2027 FANTASY SEASON', 'Race HQ<span class="pink">.</span>', 'Build your squad. Pick your starters. Climb the leaderboard.',
-      button(icon('help', 16) + ' How to play', 'rules', 'outline desktop-help')) +
-      '<div class="dashboard-grid"><div class="stack dashboard-main">' + hero(firstRace) + stats() +
-      '<section class="panel">' + sectionHead('Athlete Market', 'PTO world rankings · ' + snapshotLabel(data.rankingDate), link('View market', 'market'), info('market', 'How athlete prices work')) +
-      athleteTable(marketAthletes().slice(0, 4)) + '</section></div>' +
-      '<div class="stack dashboard-side"><section class="panel standings">' +
-      sectionHead('Leaderboard', 'Global standings', '<span class="title-icon gold">' + icon('cup', 20) + '</span>', info('leaderboard', 'How leaderboard ranks work')) +
-      '<div class="standing-list">' + board().slice(0, Math.max(5, myRank())).map(standingRow).join('') + '</div>' +
-      '<div class="panel-footer">' + link('Full leaderboard', 'leaderboard') + '</div></section>' +
-      '<section class="panel calendar-panel">' + sectionHead('Race Calendar', 'Next stops on the tour', '<span class="title-icon blue">' + icon('calendar', 19) + '</span>', info('tiers', 'How race tiers work')) +
-      data.races.filter(race => race.series !== 'Practice' && race.id !== firstRace.id).slice(0, 4).map(calendarRow).join('') +
-      '<div class="panel-footer">' + link('All races', 'races') + '</div></section></div></div>';
+  function quickPlay() {
+    const race = quickRace;
+    const status = race ? game.raceState(state, race) : null;
+    const picks = race ? quickDrafts.get(race.id) ?? [] : [];
+    const saved = race ? game.lineup(state, race) : null;
+    const settlement = race ? state.settlements[race.id] : null;
+    const week = weeklyRaces();
+    const nextDivision = race?.divisions.find(division => division !== quickDivision);
+    const selection = division => picks.filter(id => game.athletes[id].division === division).length;
+    const cap = data.rules.lineupPerDivision;
+    const savedCurrent = saved?.athleteIds.length && saved.athleteIds.length === picks.length &&
+      picks.every(id => saved.athleteIds.includes(id)) && !state.pendingRaceSync.includes(race.id);
+    const lockLabel = race?.start ? new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(race.start)) : '';
+    const choose = week.map(item => '<a class="quick-race-choice" href="#play/' + item.id + '"><strong>' + escape(item.name) +
+      '</strong><span>' + escape(item.dateLabel) + ' ' + icon('arrow', 15) + '</span></a>').join('');
+    let body;
+    if (!race) {
+      if (week.length) {
+        body = '<h1>This week’s races</h1><p>Choose a race to pick your team.</p><div class="quick-race-list">' + choose + '</div>';
+      } else {
+        const today = new Date().toLocaleDateString('sv-SE');
+        const nextRace = calendarRaces.filter(item => raceDate(item) >= today)
+          .sort((a, b) => raceDate(a).localeCompare(raceDate(b)))[0];
+        body = '<h1>No races this week</h1>' + (nextRace ? '<p>Next up is <strong>' + escape(nextRace.name) + '</strong> on ' +
+          escape(nextRace.dateLabel) + '.</p><div class="quick-next"><a class="button primary" href="#races/' + nextRace.id +
+          '">See next race</a><a class="text-link" href="#races">All races</a></div>' :
+          '<p>See what’s coming up in the race calendar.</p><a class="button primary" href="#races">View race calendar</a>');
+      }
+    } else {
+      const raceTitle = '<p class="quick-race-name">' + escape(race.name) + '</p>';
+      if (status === 'Open') {
+        const starters = race.entrants.map(id => game.athletes[id]).filter(athlete => athlete.division === quickDivision)
+          .sort((a, b) => a.rank - b.rank);
+        const shown = starters.filter((athlete, index) => index < quickLimit || picks.includes(athlete.id));
+        const quote = game.quote(state, race, picks);
+        body = raceTitle + '<h1>Pick your team</h1><p>Choose up to ' + cap + ' ' +
+          (race.divisions.length > 1 ? 'men and ' + cap + ' women' : divisionName[quickDivision].toLowerCase()) +
+          ' you think will finish high. Rent them for this race.</p>' +
+          (savedCurrent ? '<p class="quick-confirmed">✓ Picks saved. Now we wait for the race to start.</p>' : '') +
+          (race.divisions.length > 1 ? '<div class="quick-tabs" aria-label="Race divisions">' + race.divisions.map(division =>
+            button(divisionName[division] + ' <span>' + selection(division) + '/' + cap + '</span>', 'quick-division', '', division,
+              'aria-pressed="' + (quickDivision === division) + '"')).join('') + '</div>' : '') +
+          '<div class="quick-list" aria-label="' + divisionName[quickDivision] + ' starters">' + shown.map(athlete => {
+            const picked = picks.includes(athlete.id);
+            return button('<span class="quick-athlete">' + athleteName(athlete) + '</span><span class="quick-fee">' +
+              (game.owned(state, athlete.id) ? 'Owned · free' : grams(saved.fees[athlete.id] ?? game.rental(state, race, athlete))) +
+              '</span><span aria-hidden="true" class="quick-check">' + (picked ? '✓' : '+') + '</span>', 'quick-pick', 'quick-pick', athlete.id,
+              'aria-pressed="' + picked + '" aria-label="' + (picked ? 'Remove ' : 'Pick ') + escape(athleteLabel(athlete)) + '"');
+          }).join('') + '</div>' +
+          (shown.length < starters.length ? button('Show more athletes', 'quick-more', 'outline quick-more') : '') +
+          (nextDivision && quickDivision === race.divisions[0] ? button('Pick ' + divisionName[nextDivision].toLowerCase() + ' next', 'quick-division',
+            'outline quick-more', nextDivision) : '') +
+          '<div class="quick-save"><div><strong>' + picks.length + ' of ' + cap * race.divisions.length + ' picked</strong><small>' +
+          grams(quote.rentalCost) + ' in rentals</small></div>' +
+          button(savingLineups.has(race.id) ? 'Saving…' : savedCurrent ? 'Picks saved' : account ? 'Save my picks' : 'Sign in to save', 'quick-save', 'primary', '',
+            !picks.length || savedCurrent || savingLineups.has(race.id) ? 'disabled' : '') + '</div>' +
+          '<small class="quick-deadline">Picks lock ' + escape(lockLabel) + '.</small>';
+      } else {
+        const titles = { Locked: 'Race is underway', Final: 'Results are in', Archived: 'Race archived', Upcoming: 'Picks open soon', 'Awaiting start list': 'Picks open soon' };
+        const context = { Locked: 'Picks are locked. We’re waiting for the race results.', Final: settlement ?
+          'Your team scored ' + grams(settlement.total) + '.' : 'See how the race finished.',
+          Upcoming: 'Come back when the picking window opens.',
+          'Awaiting start list': 'Come back when the official start list is published.', Archived: 'Picks are closed for this race.' };
+        body = raceTitle + '<h1>' + titles[status] + '</h1><p>' + context[status] + '</p>' +
+          (status === 'Locked' ? '<div class="quick-motion">' + raceMotion() + '</div>' : '') +
+          (saved?.athleteIds.length ? '<ul class="quick-receipt">' + saved.athleteIds.map(id => '<li>' + athleteName(game.athletes[id]) +
+            (settlement ? '<strong>' + grams(settlement.scores.find(score => score.id === id)?.carbs ?? 0) + '</strong>' : '') + '</li>').join('') + '</ul>' : '') +
+          (status === 'Final' ? '<a class="button primary" href="#races/' + race.id + '">See race results</a>' : '');
+      }
+    }
+    return '<section class="quick-card">' + (race && week.length > 1 ? button('‹ This week’s races', 'quick-week', 'settings-pro-link') : '') +
+      body + (quickMessage ? '<p class="quick-message" role="status">' + escape(quickMessage) + '</p>' : '') + '</section>';
   }
-  function hero(race) {
-    const picks = game.lineup(state, race).athleteIds.length;
-    const status = game.raceState(state, race);
-    const image = race.photo || race.image;
-    return '<section class="hero"' + (image ? ' style="--hero-image:url(&quot;' + escape(image) + '&quot;)"' : '') + '><div class="hero-copy">' +
-      '<span class="hero-status"><i></i>' + ({ Final:'RACE RESULTS IN', Locked:'RACE IN PROGRESS', Open:'LINEUP OPEN', Upcoming:'UPCOMING', 'Awaiting start list':'AWAITING START LIST' }[status]) + '</span>' +
-      '<h2>' + escape(race.name) + '</h2><p>' + icon('pin', 15) + ' ' + race.location + ' <span>·</span> ' + race.dateLabel + '</p>' +
-      '<div class="hero-actions"><a class="button primary" href="#races/' + race.id + '">' + ({ Final:'See results', Locked:'View race', Open:'Set race lineup' }[status] ?? 'View race') + ' ' + icon('arrow', 17) + '</a>' +
-      (status === 'Open' || status === 'Locked' ? '<span>' + picks + '/' + race.divisions.length * data.rules.lineupPerDivision + ' selected</span>' : '') + '</div></div>' +
-      (status === 'Locked' ? '<div class="hero-race-motion">' + raceMotion(true) + '</div>' : '') + '</section>';
-  }
-  function raceMotion(compact = false) {
+  function raceMotion() {
     const people = ['🏊', '🚴', '🏃'];
-    return '<span class="race-orbit ' + (compact ? 'compact' : '') + '" aria-hidden="true">' +
+    return '<span class="race-orbit" aria-hidden="true">' +
       people.map((symbol, index) => '<span class="orbit-person orbit-' + index + '"><span>' + symbol + '</span></span>').join('') + '</span>';
   }
   function stats() {
@@ -337,17 +434,11 @@ function start(data, account, firebase, ptoHistory) {
       '</span>' +
       '</span><strong class="standing-value">' + currency(entry.value) + '</strong></div>';
   }
-  function calendarRow(race) {
-    const [month, day] = [race.dateLabel.split(' ')[1]?.slice(0, 3) || '', race.dateLabel.split(/[– ]/)[0]];
-    return '<a class="calendar-row" href="#races/' + race.id + '"><span class="date-tile"><small>' + month + '</small><strong>' + day +
-      '</strong></span><span class="calendar-name"><strong>' + race.name + '</strong><small>' + flag(race.country) + ' ' + race.location +
-      '</small></span>' + icon('chevron', 17) + '</a>';
-  }
   function team() {
     const roster = state.owned.map(item => game.athletes[item.athleteId]).sort((a, b) => game.price(state, b) - game.price(state, a));
     const limit = data.rules.rosterPerDivision;
     const pro = game.athletes[state.proAthleteId];
-    return heading('YOUR ROSTER', 'My Team<span class="pink">.</span>', roster.length + '/' + limit * 2 + ' filled',
+    return heading('YOUR ROSTER', 'My Team<span class="pink">.</span>', 'Athletes you own race rent-free. Sell them for more if their market value rises.',
       button(icon('plus', 16) + ' Find athletes', 'shop-slot', 'primary', 'all'), info('team', 'How the roster works')) +
       stats() + '<div class="roster-grid">' + Object.entries(divisionName).map(([id, label]) => {
         const athletes = roster.filter(athlete => athlete.division === id);
@@ -462,7 +553,7 @@ function start(data, account, firebase, ptoHistory) {
       const index = ptoTierKeys.indexOf(race.tier);
       return index < 0 ? ptoTierKeys.length : sort === 'tier-low' ? ptoTierKeys.length - index - 1 : index;
     };
-    return data.races.filter(race => (!tier || raceTier(race) === tier) &&
+    return calendarRaces.filter(race => (!tier || raceTier(race) === tier) &&
       (!country || race.country === country) && (!type || raceType(race) === type))
       .sort((a, b) => (sort.startsWith('tier-') ? tierOrder(a) - tierOrder(b) : 0) || dateOrder(a, b));
   }
@@ -501,6 +592,9 @@ function start(data, account, firebase, ptoHistory) {
   }
   function raceDetail(race) {
     const status = game.raceState(state, race);
+    if (status === 'Archived') {
+      return heading('ARCHIVED RACE', escape(race.name), 'Picks are closed for this race.', link('Race calendar', 'races'));
+    }
     if (status === 'Awaiting start list') return pendingRace(race);
     const current = game.lineup(state, race);
     const quote = status === 'Open' ? game.quote(state, race, draft) : current;
@@ -668,7 +762,7 @@ function start(data, account, firebase, ptoHistory) {
       channel.memberIds.map(id => '<span class="pill blue">' + escape(community.manager(state, id)) +
         (id === channel.owner ? ' · Owner' : '') + '</span>').join('') + '</div>' +
       '<div class="group-race-tools"><label>Race picks <select id="group-race" aria-label="Race picks">' +
-      data.races.map(item => '<option value="' + item.id + '"' + (race.id === item.id ? ' selected' : '') + '>' + item.name + '</option>').join('') +
+      groupRaces.map(item => '<option value="' + item.id + '"' + (race.id === item.id ? ' selected' : '') + '>' + escape(item.name) + '</option>').join('') +
       '</select></label>' + (canShare ? button('Share my saved picks', 'share-picks', 'mini outline') : '') + '</div>' +
       (game.revealed(state, race) ? revealPanel(race, channel.memberIds) :
         '<p class="muted">' + (race.start ? 'Final picks unlock at ' + race.start.slice(11, 16) + ' local time. Members can share saved picks early.' :
@@ -848,7 +942,7 @@ function start(data, account, firebase, ptoHistory) {
       '</strong>. Your pro spot is locked and counts toward team value.</p>' : '') +
       '<div class="settings-avatar">' + profileAvatar() + button('Change profile icon', 'profile-icons', 'outline') + '</div>' +
       (account ? '<p>' + (playerCode ? 'Player ID <strong>' + playerCode + '</strong> · ' : '') +
-        '<a class="text-link" href="/account.html">Manage sign-in and password</a></p><p><a class="text-link" href="/account.html?delete=1#delete-account">Delete account</a> · ' +
+        '<a class="text-link" href="/account.html?settings=1">Manage sign-in or sign out</a></p><p><a class="text-link" href="/account.html?delete=1#delete-account">Delete account</a> · ' +
         '<a class="text-link" href="/privacy.html">Privacy</a> · <a class="text-link" href="/account.html#support">Support</a></p>' +
         (blockedUsers.length ? button('Blocked players', 'blocked-players', 'outline') : '') +
         (!athlete ? '<p>' + button('I am pro', 'pro-settings', 'settings-pro-link') + '</p>' : '') : ''),
@@ -940,6 +1034,48 @@ function start(data, account, firebase, ptoHistory) {
       '<button class="button primary">Send invite</button></form><p class="form-error" role="alert"></p>', button('Done', 'close', 'outline')));
   }
   const actions = {
+    'quick-division': division => {
+      if (!quickRace?.divisions.includes(division)) return;
+      quickDivision = division;
+      quickLimit = 8;
+      render();
+      document.querySelector('.quick-tabs [aria-pressed="true"]')?.focus();
+    },
+    'quick-week': () => {
+      history.replaceState(null, '', '#play');
+      quickRace = null;
+      quickMessage = '';
+      render();
+    },
+    'quick-more': () => {
+      quickLimit += 8;
+      render();
+    },
+    'quick-pick': id => {
+      if (game.raceState(state, quickRace) !== 'Open') throw Error('This race has started.');
+      const picks = quickDrafts.get(quickRace.id);
+      if (picks.includes(id)) quickDrafts.set(quickRace.id, picks.filter(item => item !== id));
+      else {
+        const division = game.athletes[id].division;
+        if (picks.filter(item => game.athletes[item].division === division).length >= data.rules.lineupPerDivision) {
+          throw Error('You can pick up to ' + data.rules.lineupPerDivision + ' per division. Remove a pick to add someone else.');
+        }
+        quickDrafts.set(quickRace.id, [...picks, id]);
+      }
+      quickMessage = '';
+      render();
+      document.querySelector('[data-action="quick-pick"][data-value="' + id + '"]')?.focus({ preventScroll: true });
+    },
+    'quick-save': async () => {
+      const race = quickRace;
+      const picks = quickDrafts.get(race.id);
+      if (!account) {
+        requestSignInForPicks(race, picks);
+        return;
+      }
+      if (location.hash !== '#play/' + race.id) history.replaceState(null, '', '#play/' + race.id);
+      await saveQuickLineup(race, picks);
+    },
     rules: renderRules,
     info: featureHelp,
     settings: () => replaceModal(settings),
@@ -1044,27 +1180,55 @@ function start(data, account, firebase, ptoHistory) {
     },
     'save-lineup': async () => {
       const race = activeRace;
-      if (savingLineups.has(race.id)) return;
-      const delta = commit(next => {
-        const cost = game.saveLineup(next, race, draft);
-        next.pendingRaceSync = [...new Set([...next.pendingRaceSync, race.id])];
-        return cost;
-      });
-      savingLineups.add(race.id);
-      render();
-      const groups = community.groups(state).filter(room => community.member(state, room)).map(room => room.id);
-      try {
-        await online.saveLineup(groups, race.id, game.lineup(state, race).athleteIds);
-        commit(next => { next.pendingRaceSync = next.pendingRaceSync.filter(id => id !== race.id); });
-      } catch {
-        throw Error('Your picks are saved on this browser. Save again before the lock to submit them for Top 3 picks.');
-      } finally {
-        savingLineups.delete(race.id);
-        render();
+      const picks = [...draft];
+      if (!account) {
+        requestSignInForPicks(race, picks);
+        return;
       }
-      notify(delta > 0 ? 'Lineup saved · ' + grams(delta) + ' spent on rentals' : delta < 0 ? 'Lineup saved · ' + grams(-delta) + ' released' : 'Lineup saved.');
+      await saveRaceLineup(race, picks);
+      quickDrafts.set(race.id, picks);
     },
   };
+  function requestSignInForPicks(race, picks) {
+    if (game.raceState(state, race) !== 'Open') throw Error('This race has already locked.');
+    if (!picks.length) throw Error('Choose at least one athlete before saving.');
+    localStorage.setItem(quickDraftKey, JSON.stringify({ raceId: race.id, picks }));
+    location.href = '/account.html?play=1';
+  }
+  async function saveQuickLineup(race, picks) {
+    quickMessage = '';
+    try {
+      await saveRaceLineup(race, picks);
+      if (pendingQuick?.raceId === race.id) {
+        localStorage.removeItem(quickDraftKey);
+        pendingQuick = null;
+      }
+    } catch (error) {
+      quickMessage = error.message;
+      render();
+    }
+  }
+  async function saveRaceLineup(race, picks) {
+    if (savingLineups.has(race.id)) return;
+    const delta = commit(next => {
+      const cost = game.saveLineup(next, race, picks);
+      next.pendingRaceSync = [...new Set([...next.pendingRaceSync, race.id])];
+      return cost;
+    });
+    savingLineups.add(race.id);
+    render();
+    const groups = community.groups(state).filter(room => community.member(state, room)).map(room => room.id);
+    try {
+      await online.saveLineup(groups, race.id, game.lineup(state, race).athleteIds);
+      commit(next => { next.pendingRaceSync = next.pendingRaceSync.filter(id => id !== race.id); });
+    } catch {
+      throw Error('Your picks are saved on this browser. Save again before the lock to submit them for Top 3 picks.');
+    } finally {
+      savingLineups.delete(race.id);
+      render();
+    }
+    notify(delta > 0 ? 'Lineup saved · ' + grams(delta) + ' spent on rentals' : delta < 0 ? 'Lineup saved · ' + grams(-delta) + ' released' : 'Lineup saved.');
+  }
   function executeTrade(id, type) {
     const amount = commit(next => game.trade(next, id, type));
     dialog.close();
@@ -1171,6 +1335,7 @@ function start(data, account, firebase, ptoHistory) {
   document.addEventListener('visibilitychange', markOpenChatRead);
   setInterval(() => {
     creditOfficialResults();
+    void checkQuickResults();
     if (data.races.map(race => game.raceState(state, race)).join('/') === raceStatuses) return;
     if (game.revealed(state, activeRace)) draft = [...game.lineup(state, activeRace).athleteIds];
     const message = document.querySelector('#chat-form input')?.value;
@@ -1205,7 +1370,7 @@ function start(data, account, firebase, ptoHistory) {
         if (nextComposer && message) nextComposer.value = message;
         if (keepTyping) nextComposer?.focus({ preventScroll: true });
         if (focusId === 'chat-search') document.querySelector('#chat-search')?.focus({ preventScroll: true });
-      } else if (['leaderboard', 'dashboard', 'profile'].includes(page) || previousPro !== state.proAthleteId) render();
+      } else if (['leaderboard', 'profile'].includes(page) || previousPro !== state.proAthleteId) render();
       else updateNotificationBadges();
       markOpenChatRead();
     }, reportCloudError);
@@ -1218,4 +1383,21 @@ function start(data, account, firebase, ptoHistory) {
     }
   }
   openPage();
+  if (page === 'play' && pendingQuick && new URLSearchParams(location.search).has('resume')) {
+    const race = raceById[pendingQuick.raceId];
+    if (!account || !race) {
+      quickMessage = 'Your picks are still in this browser. Sign in again or refresh to finish saving them.';
+      render();
+    } else {
+      history.replaceState(null, '', '/#play/' + race.id);
+      if (game.raceState(state, race) === 'Open' && quickDrafts.get(race.id)?.length) {
+        void saveQuickLineup(race, quickDrafts.get(race.id));
+      } else {
+        quickMessage = 'This race has already locked or your picks are no longer available.';
+        localStorage.removeItem(quickDraftKey);
+        pendingQuick = null;
+        render();
+      }
+    }
+  }
 }

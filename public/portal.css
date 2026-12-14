@@ -16,6 +16,8 @@
 .portal-error { color: #9c1448; }
 .portal-form { display: grid; gap: 9px; }
 .portal-form .button, .account-screen #google { width: 100%; }
+.account-screen #google { gap: 10px; background: #fff; border-color: #747775; color: #1f1f1f; }
+.account-screen #google img { flex: none; object-fit: contain; }
 .portal-divider { text-align: center; margin: 10px 0; color: #62526d; }
 .account-tabs { margin-bottom: 12px; }
 .account-tabs .button { flex: 1; }
@@ -23,17 +25,53 @@
 .portal-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .account-uid { margin-top: 5px; color: #62526d; font-size: 12px; overflow-wrap: anywhere; }
 .password-panel { margin: 12px 0; padding: 8px 0; }
-.owner-screen { width: min(980px, calc(100% - 24px)); margin: 18px auto; }
+.account-email-options > summary { cursor: pointer; color: #692352; font-weight: 700; }
+.account-email-options[open] > summary { margin-bottom: 12px; }
+.owner-screen { width: min(1100px, calc(100% - 24px)); margin: 24px auto 40px; }
 .owner-header, .owner-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-.owner-toolbar { justify-content: flex-start; }
-.owner-panel, .owner-login { margin-top: 12px; background: white; border: 1px solid #ded5e5; border-radius: 8px; padding: 12px; }
-.owner-panel h2 { font-size: 19px; margin-bottom: 6px; }
+.owner-header { padding: clamp(14px, 3vw, 23px); color: #fff; background: linear-gradient(115deg, #261835, #42244b); border-radius: 16px; }
+.owner-header h1 { margin: 0 0 7px; font-size: clamp(25px, 5vw, 34px); letter-spacing: -.025em; }
+.owner-header .portal-brand { font-size: 13px; font-weight: 650; color: #ead9f2; }
+.owner-header .portal-brand img { width: 23px; height: 23px; }
+.owner-toolbar { justify-content: flex-start; margin: 4px 0 12px; }
+.owner-nav { display: flex; flex-wrap: wrap; gap: 5px; background: #eae0ef; border-radius: 12px; padding: 4px; }
+.owner-screen .owner-nav button { border-color: transparent; background: transparent; font-weight: 650; }
+.owner-screen .owner-nav button[aria-pressed=true] { background: white; color: #78194f; box-shadow: 0 1px 5px #39204620; }
+.owner-panel, .owner-login { margin-top: 13px; background: white; border: 1px solid #e3d9eb; border-radius: 14px; padding: clamp(13px, 2.8vw, 22px); }
+.owner-panel h2 { font-size: 21px; margin-bottom: 9px; }
 .owner-login { max-width: 425px; }
-.owner-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); margin-top: 8px; align-items: end; }
+.owner-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); margin-top: 8px; align-items: start; }
+#race-form { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 15px; }
+.owner-grid-heading { grid-column: 1 / -1; margin: 0; font-size: 16px; }
+.owner-race-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
+.owner-check { padding: 9px 0; }
+.owner-race-picker input[type="checkbox"] { width: auto; }
+.owner-race-replay { margin: 0 0 13px; padding: 8px 11px; border: 1px solid #e8dfed; border-radius: 8px; background: #faf7fc; }
+.owner-race-replay > summary { cursor: pointer; font-weight: 650; }
+.owner-race-replay .portal-form { margin-top: 10px; }
 .owner-grid fieldset { margin: 0; padding: 4px 8px; }
 .owner-grid fieldset label { display: inline; }
+.owner-grid .owner-fieldset { min-width: 0; padding: 10px; border: 1px solid #e3d9eb; border-radius: 9px; background: #faf8fc; }
+.owner-fieldset legend { padding-inline: 5px; font-weight: 750; }
+.owner-lineup-fields { grid-column: span 2; }
+.owner-grid .owner-lineup-fields label { display: block; margin-top: 6px; }
+.owner-divisions { grid-column: 1 / -1; }
+.owner-divisions label + label { margin-left: 12px; }
 .owner-grid input[type="checkbox"] { width: auto; }
+.owner-race-actions, #race-status { grid-column: 1 / -1; }
+.owner-race-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.owner-screen #save-publish-race { background: #e9cbe7; }
+.owner-screen #archive-race { color: #8d2544; border-color: #e9c1d0; background: #fff5f8; }
+#race-status:empty { display: none; }
 .owner-screen button { padding: 6px 9px; border: 1px solid #c9b9d5; border-radius: 5px; background: #f0e5f7; }
 .owner-screen textarea { font: 13px/1.35 ui-monospace, monospace; }
 #owner-profiles { overflow-wrap: anywhere; }
 #pto-source-links { overflow-wrap: anywhere; }
+@media (max-width: 850px) {
+  #race-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  #race-form, .owner-race-picker { grid-template-columns: minmax(0, 1fr); }
+  .owner-lineup-fields { grid-column: 1 / -1; }
+  .owner-nav button { flex: 1 1 40%; }
+}
